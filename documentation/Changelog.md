@@ -7,6 +7,9 @@
 - Remove in vehicle files: XENON_LIGHTS, LED_INDICATORS, INDICATOR_DIR, doubleFlashBlueLight
 - Add to EEPROM & select box: DOUBLE_CLUTCH and other transmission options
 
+### 9.15.0-b8
+- Audio2Header tool completely reworked, many new functions according to the PDF files in the tools directory
+
 ### 9.15.0-b7
 - Sound interrupt handling changed. This should fix the "crashhing during full throttle" issue
 - CAT 980 added

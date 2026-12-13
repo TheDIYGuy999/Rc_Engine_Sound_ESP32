@@ -1,160 +1,597 @@
+<!DOCTYPE html>
+
+<html lang="de">
 <head>
-<script>
-window.AudioContext = window.AudioContext || window.webkitAudioContext;
-var context = new AudioContext();
-
-function audioBufferToText(audioBuffer, normalize, resample, removeNoiseFloor, sampleRate, fileType)
-{
-	var buffer = audioBuffer.getChannelData(0);
-		
-	if(audioBuffer.numberOfChannels > 1)
-	{
-		for(var c = 1; c < audioBuffer.numberOfChannels; c++)
-		{
-			var cb = audioBuffer.getChannelData(c);
-			for(var i = 0; i < length; i++)
-				buffer[i] += cb[i];
-		}
-	}
-	
-	if(resample)
-	{
-		var scale = audioBuffer.sampleRate / sampleRate;
-		var length = Math.floor((buffer.length - 1) / scale); 
-		var b = new Float32Array(length);
-		for(var i = 0; i < length; i++)
-		{
-			p = Math.floor(i * scale);
-			b[i] = buffer[p];
-		}
-		buffer = b;
-	}
-	else
-		sampleRate = audioBuffer.sampleRate;
-
-	var snippet = document.getElementById("fileTypeSelect").value;
-	var text = "const unsigned int " + snippet + "ampleRate = " + sampleRate + ";\r\n";
-	text += "const unsigned int " + snippet + "ampleCount = " + buffer.length + ";\r\n";
-	if(snippet == "hornS") // Optional variables for horn
-	{
-		text += "#define HORN_LOOP\r\n";
-		text += "const unsigned int hornLoopBegin = 0; // Adjust start of loop manually\r\n";
-		text += "const unsigned int hornLoopEnd = " + buffer.length + "; // Adjust end of loop manually\r\n";
-	}
-	if(snippet == "sirenS") // Optional variables for siren
-	{
-		text += "#define SIREN_LOOP\r\n";
-		text += "const unsigned int sirenLoopBegin = 0; // Adjust start of loop manually\r\n";
-		text += "const unsigned int sirenLoopEnd = " + buffer.length + "; // Adjust end of loop manually\r\n";
-	}
-	text += "const signed char " + snippet + "amples[] = {"
-
-	var max = 0;
-	if(normalize)
-	{
-		for(var i = 0; i < buffer.length; i++)
-			max = Math.max(Math.abs(buffer[i]), max);
-	}
-	if(max == 0) max = 1;
-
-	// Array output
-	var out = 0;
-	for(var i = 0; i < buffer.length; i++)
-	{
-		out = Math.round(buffer[i] / max * 127);
-		if(removeNoiseFloor) //removeNoiseFloor
-		{
-			if (out < 2 && out > -2) out = 0;
-		}
-		if((i & 15) == 0) text += "//" + i + "\r\n"; // new line with sample number
-		text += out + ", ";
-	}	
-	text += "};\r\n";
-	return text;
-}
-//isn't that simple code awesome? ...that's bitluni style
-
-function convert(event)
-{
-	var audioBuffer = null;
-	var reader = new FileReader();
-	var file = event.target.files[0];
-	reader.onload = function(){
-	    context.decodeAudioData(reader.result, function(buffer) {
-			var link = document.createElement("a");
-			link.download = file.name.split('.', 1)[0] + ".h";
-			link.href = URL.createObjectURL(new Blob(
-			[audioBufferToText(buffer, document.getElementById("normalize").checked, document.getElementById("resample").checked, document.getElementById("removeNoiseFloor").checked, document.getElementById("samplerate").value)], {type: "text/plain"}));
-			document.body.appendChild(document.createElement("br"));
-			document.body.appendChild(link);
-			link.innerHTML = link.download;
-			link.click();
-			//document.body.removeChild(link);
-			event.target.value = "";
-		}, function(){
-			//error
-		});
-	}
-	reader.readAsArrayBuffer(file);	
-}
-</script>
-
+<meta charset="utf-8"/>
+<meta content="width=device-width,initial-scale=1" name="viewport"/>
+<title>Audio2Header</title>
 <style>
-	body {
-	  background-color: rgb(60, 161, 120);
-	}
+		:root {
+			font: 16px Arial, sans-serif;
+			color-scheme: light dark
+		}
+
+		body {
+			background: #e6f1eb;
+			color: #163b2a;
+			margin: 0
+		}
+
+		.workflow-card {
+			border: 1px solid #a9cdb8;
+			border-radius: 12px;
+			padding: 16px;
+			margin: 18px 0;
+			background: #f5fbf7
+		}
+
+		[hidden] {
+			display: none !important
+		}
+
+		@media(prefers-color-scheme:dark) {
+			.workflow-card {
+				background: #294637;
+				border-color: #587b67
+			}
+		}
+
+		main {
+			max-width: 960px;
+			margin: 20px auto;
+			padding: 24px;
+			background: white;
+			border-radius: 14px
+		}
+
+		h1 {
+			margin-top: 0
+		}
+
+		.project-link {
+			overflow-wrap: anywhere
+		}
+
+		.project-link a {
+			color: #176a9a
+		}
+
+		#preview .wave {
+			width: 100%;
+			clear: both
+		}
+
+		#preview canvas {
+			width: 100%;
+			display: block
+		}
+
+		.drop {
+			border: 3px dashed #348d67;
+			padding: 25px;
+			text-align: center;
+			border-radius: 12px;
+			background: #eaf9f0;
+			cursor: pointer
+		}
+
+		.drop.over {
+			background: #bcebd2
+		}
+
+		button {
+			border: 0;
+			background: #247e57;
+			color: white;
+			border-radius: 7px;
+			padding: 10px 16px;
+			cursor: pointer
+		}
+
+		button:disabled {
+			opacity: .45
+		}
+
+		input,
+		select {
+			font: inherit
+		}
+
+		label {
+			display: block;
+			margin: 10px 0
+		}
+
+		.eq-disabled {
+			opacity: .48
+		}
+
+		.eq-disabled input[type=range] {
+			cursor: not-allowed
+		}
+
+		.grid {
+			display: grid;
+			grid-template-columns: 1fr 1fr;
+			gap: 12px
+		}
+
+		.row {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 15px;
+			align-items: center
+		}
+
+		input[type=range] {
+			width: 100%
+		}
+
+		.wave {
+			position: relative
+		}
+
+		canvas {
+			display: block;
+			width: 100%;
+			height: 190px;
+			background: #12291f;
+			border-radius: 6px;
+			touch-action: none;
+			cursor: crosshair
+		}
+
+		.overlay {
+			position: absolute;
+			inset: 0;
+			pointer-events: none;
+			overflow: hidden
+		}
+
+		.mark {
+			position: absolute;
+			top: 0;
+			bottom: 0;
+			width: 5px;
+			background: #ffbe4e;
+			box-shadow: 0 0 0 1px #142820
+		}
+
+		.mark:not(.playhead):after {
+			content: "";
+			position: absolute;
+			top: 8px;
+			left: -10px;
+			width: 25px;
+			height: 34px;
+			border-radius: 7px;
+			background: inherit;
+			border: 1px solid #172d24;
+			box-sizing: border-box
+		}
+
+		.mark.end {
+			background: #ff4d91;
+			transform: translateX(-100%)
+		}
+
+		.mark.end:after {
+			left: -20px;
+			transform: none
+		}
+
+		.mark.playhead {
+			width: 1px;
+			background: white;
+			display: none
+		}
+
+		.mark.horn-begin {
+			background: #27d6ef;
+			width: 5px
+		}
+
+		.mark.horn-end {
+			background: #b18bff;
+			width: 5px;
+			transform: translateX(-100%)
+		}
+
+		.mark.horn-end:after {
+			left: -20px
+		}
+
+		.mark.horn-begin:after,
+		.mark.horn-end:after {
+			top: 50px;
+			height: 36px;
+			width: 24px
+		}
+
+		.shade {
+			position: absolute;
+			top: 0;
+			bottom: 0;
+			background: #0008
+		}
+
+		.selected {
+			position: absolute;
+			top: 0;
+			bottom: 0;
+			border-top: 2px solid #8df3b7
+		}
+
+		#preview {
+			display: none
+		}
+
+		#status {
+			background: #d8f1e3;
+			padding: 12px;
+			border-radius: 7px
+		}
+
+		small {
+			color: #567364
+		}
+
+		@media(max-width:550px) {
+			.grid {
+				grid-template-columns: 1fr
+			}
+
+			main {
+				margin: 0;
+				padding: 15px
+			}
+		}
+
+		@media(prefers-color-scheme:dark) {
+			body {
+				background: #13251b;
+				color: #eaf5ed
+			}
+
+			main {
+				background: #253b30
+			}
+
+			.drop {
+				background: #304d3b
+			}
+
+			#status {
+				background: #35543f
+			}
+
+			small {
+				color: #c0d5c8
+			}
+		}
 	</style>
-
 </head>
-<body style="font-family: arial">
-<h1><a href="https://youtube.com/bitlunislab">bitluni</a>'s audio to header converter</h1>
-Modified by <a href="https://www.youtube.com/channel/UCqWO3PNCSjHmYiACDMLr23w">TheDIYGuy999</a> for my <a href="https://github.com/TheDIYGuy999/Rc_Engine_Sound_ESP32">ESP32 RC Engine Sound & Light Controller</a> <br><br>
+<body>
+<main>
+<h1>Audio2Header</h1>
+<p><span data-de="Dieses Tool stellt .h Dateien bereit, die dann auf den folgenden Soundcontroller geladen werden können:" data-en="This tool generates .h files that can then be loaded onto the following sound controller:">Dieses Tool stellt .h Dateien bereit, die dann auf den folgenden Soundcontroller geladen werden können:</span></p>
+<p class="project-link"><a href="https://github.com/TheDIYGuy999/Rc_Engine_Sound_ESP32" rel="noopener noreferrer" target="_blank" title="https://github.com/TheDIYGuy999/Rc_Engine_Sound_ESP32">https://github.com/TheDIYGuy999/Rc_Engine_Sound_ESP32</a>
+</p>
+<p><span data-de="Es können auch bereits existierende .h Dateien wieder eingelesen und weiterverarbeitet werden." data-en="Existing .h files can also be imported again and processed further.">Es können auch bereits existierende .h Dateien wieder eingelesen und weiterverarbeitet werden.</span></p>
+<h2><span data-de="1. Audiodatei laden" data-en="1. Load audio file">1. Audiodatei laden</span></h2>
+<p><span data-de="Audiodatei oder exportierte .h-Datei per Drag &amp; Drop laden, trimmen und als Header exportieren." data-en="Drop an audio file or exported .h file, trim it and export a header.">Audiodatei oder
+				exportierte .h-Datei per Drag &amp; Drop laden, trimmen und als Header exportieren.</span></p>
+<div class="drop" id="drop" role="button" tabindex="0"><span data-de="Datei hier ablegen" data-en="Drop file here">Datei hier ablegen</span><br/><br/><button id="pick" type="button"><span data-de="Datei auswählen" data-en="Choose file">Datei auswählen</span></button>
+<p><small><span data-de="WAV, MP3, M4A, OGG oder Audio2Header .h" data-en="WAV, MP3, M4A, OGG or Audio2Header .h">WAV, MP3, M4A, OGG oder Audio2Header .h</span></small></p>
+</div><input accept="audio/*,.h,.wav,.mp3,.ogg,.m4a,.flac" hidden="" id="file" type="file"/>
+<p id="status" role="status"><span data-de="Noch keine Datei geladen." data-en="No file loaded yet.">Noch keine
+				Datei geladen.</span></p>
+<section class="workflow-card" id="preview">
+<h2><span data-de="2. Wellenform, Trim und Wiedergabe" data-en="2. Waveform, trim and playback">2.
+					Wellenform, Trim und Wiedergabe</span></h2>
+<div class="row"><label><span data-de="Soundtyp" data-en="Sound type">Soundtyp</span><br/><select id="fileTypeSelect">
+<option data-de="start (Anlasser)" data-en="start (starter)" value="startS">start (Anlasser)</option>
+<option data-de="idle (Leerlauf)" data-en="idle (idle)" selected="" value="s">idle (Leerlauf)</option>
+<option data-de="rev (hohe Drehzahl)" data-en="rev (high RPM)" value="revS">rev (hohe Drehzahl)</option>
+<option data-de="knock (Klopfen)" data-en="knock (knocking)" value="knockS">knock (Klopfen)</option>
+<option data-de="turbo (Turbo)" data-en="turbo (Turbo)" value="turboS">turbo (Turbo)</option>
+<option data-de="wastegate (Blowoff)" data-en="wastegate (Blowoff)" value="wastegateS">wastegate (Blowoff)</option>
+<option data-de="charger (Lader)" data-en="charger (Lader)" value="chargerS">charger (Lader)</option>
+<option data-de="fan (Luefter)" data-en="fan (fan)" value="fanS">fan (Luefter)</option>
+<option data-de="shifting (Schaltung)" data-en="shifting (gear shift)" value="shiftingS">shifting (Schaltung)</option>
+<option data-de="brake (Bremse loesen)" data-en="brake (brake release)" value="brakeS">brake (Bremse loesen)</option>
+<option data-de="parkingBrake (Parkbremse)" data-en="parkingBrake (parking brake)" value="parkingBrakeS">parkingBrake (Parkbremse)</option>
+<option data-de="jakeBrake (Motorbremse)" data-en="jakeBrake (engine brake)" value="jakeBrakeS">jakeBrake (Motorbremse)</option>
+<option data-de="indicator (Blinker)" data-en="indicator (indicator)" value="indicatorS">indicator (Blinker)</option>
+<option data-de="horn (Hupe)" data-en="horn (horn)" value="hornS">horn (Hupe)</option>
+<option data-de="siren (Sirene)" data-en="siren (siren)" value="sirenS">siren (Sirene)</option>
+<option data-de="coupling (Ankoppeln)" data-en="coupling (coupling)" value="couplingS">coupling (Ankoppeln)</option>
+<option data-de="uncoupling (Abkoppeln)" data-en="uncoupling (uncoupling)" value="uncouplingS">uncoupling (Abkoppeln)</option>
+<option data-de="sound1 (Sound 1)" data-en="sound1 (Sound 1)" value="sound1S">sound1 (Sound 1)</option>
+<option data-de="hydraulicPump (Hydraulikpumpe)" data-en="hydraulicPump (hydraulic pump)" value="hydraulicPumpS">hydraulicPump (Hydraulikpumpe)</option>
+<option data-de="hydraulicFlow (Hydraulikfluss)" data-en="hydraulicFlow (hydraulic flow)" value="hydraulicFlowS">hydraulicFlow (Hydraulikfluss)</option>
+<option data-de="trackRattle (Raupenklappern)" data-en="trackRattle (track rattle)" value="trackRattleS">trackRattle (Raupenklappern)</option>
+<option data-de="bucketRattle (Schaufelklappern)" data-en="bucketRattle (bucket rattle)" value="bucketRattleS">bucketRattle (Schaufelklappern)</option>
+<option data-de="tireSqueal (Reifenquietschen)" data-en="tireSqueal (tire squeal)" value="tireSquealS">tireSqueal (Reifenquietschen)</option>
+<option data-de="outOfFuel (kein Treibstoff)" data-en="outOfFuel (out of fuel)" value="outOfFuelS">outOfFuel (kein Treibstoff)</option>
+</select></label></div>
+<p id="info"></p>
+<div class="wave"><canvas id="wave"></canvas>
+<div class="overlay">
+<div class="shade" id="shadeL"></div>
+<div class="selected" id="selected"></div>
+<div class="shade" id="shadeR"></div>
+<div class="mark" id="markStart"></div>
+<div class="mark end" id="markEnd"></div>
+<div class="mark playhead" id="playhead"></div>
+<div class="mark horn-begin" id="hornBeginMark" style="display:none"></div>
+<div class="mark horn-end" id="hornEndMark" style="display:none"></div>
+</div>
+</div>
+<p><small><span data-de="Gelben und rosa Trim-Griff direkt in der Wellenform verschieben. Start rastet auf steigende, Ende auf fallende Nulldurchgänge ein. Weiss: Wiedergabeposition." data-en="Drag the yellow and pink trim handles on the waveform. Start and end snap to zero crossings. White: playhead.">Gelben
+						und rosa Trim-Griff direkt in der Wellenform verschieben. Start rastet auf steigende, Ende auf
+						fallende Nulldurchgänge ein. Weiss: Wiedergabeposition.</span></small></p>
+<div class="grid"><label><span data-de="Zoom" data-en="Zoom">Zoom</span><output id="zoomText">1×</output><input id="zoom" max="10000" min="1" step="0.01" type="range" value="1"/></label><label><span data-de="Ansicht verschieben" data-en="Pan view">Ansicht verschieben</span><input id="pan" max="1000" min="0" step="0.01" type="range" value="0"/></label></div>
+<section id="fadeSection">
+<h3><span data-de="Fades" data-en="Fades">Fades</span></h3>
+<div class="grid"><label><span data-de="Fade-in (ms)" data-en="Fade in (ms)">Fade-in (ms)</span><input id="fadeInMs" max="1000" min="0" step="1" style="width:90px" type="number" value="0"/></label><label><span data-de="Fade-out (ms)" data-en="Fade out (ms)">Fade-out (ms)</span><input id="fadeOutMs" max="1000" min="0" step="1" style="width:90px" type="number" value="0"/></label></div>
+<p><small>0 ms = deaktiviert. Die Fades sind in der Wellenform sichtbar und werden auf den ausgewählten
+						Sample-Bereich angewendet. Die Zeiten werden auf maximal die halbe Sample-Dauer begrenzt. Wirken
+						auf Wiedergabe und .h-Export.</small></p>
+</section>
+<div class="grid">
+<div><span data-de="Start (gelb):" data-en="Start (yellow):">Start (gelb):</span><output id="startText"></output></div>
+<div><span data-de="Ende (rosa):" data-en="End (pink):">Ende (rosa):</span><output id="endText"></output></div>
+</div>
+<p><strong><span data-de="Sample-Dauer:" data-en="Sample duration:">Sample-Dauer:</span></strong> <output id="trimDuration"></output> <small><span data-de="(bei eingestellter Geschwindigkeit:" data-en="(at selected speed:">(bei eingestellter Geschwindigkeit:</span><output id="effectiveDuration"></output>)</small></p>
+<div class="grid"><label><span data-de="Wiedergabegeschwindigkeit" data-en="Playback speed">Wiedergabegeschwindigkeit</span><output id="speedText">1,00×</output><input id="speed" max="200" min="-200" type="range" value="0"/></label>
+<div>
+<p><small><span data-de="0,25× bis 4×. Die Geschwindigkeit wird beim Export übernommen." data-en="0.25× to 4×. Playback speed is applied on export.">0,25× bis 4×. Die Geschwindigkeit wird beim Export übernommen.</span></small></p><button id="speedReset" type="button"><span data-de="1× zurücksetzen" data-en="Reset to 1×">1×
+							zurücksetzen</span></button>
+</div>
+</div>
+<div class="row"><button disabled="" id="play" type="button"><span data-de="▶ Abspielen" data-en="▶ Play">▶ Abspielen</span></button><button disabled="" id="stop" type="button"><span data-de="■ Stoppen" data-en="■ Stop">■ Stoppen</span></button><label><input checked="" id="loop" type="checkbox"/><span data-de="Endlos-Loop" data-en="Continuous loop">Endlos-Loop</span></label><label><span data-de="Pause (ms)" data-en="Pause (ms)">Pause (ms)</span><input id="pause" max="60000" min="0" step="10" style="width:90px" type="number" value="0"/></label><button id="reset" type="button"><span data-de="Trim zurücksetzen" data-en="Reset trim">Trim zurücksetzen</span></button></div>
+</section>
+<div hidden="" id="postImport">
+<section class="workflow-card">
+<h2><span data-de="3. Loop-Punkte finden" data-en="3. Find loop points">3. Loop-Punkte finden</span>
+</h2>
+<section id="v8Finder">
+<h3><span data-de="V8 Sample-Finder (optional)" data-en="V8 sample finder (optional)">V8
+							Sample-Finder (optional)</span></h3>
+<p><small>Sucht ein kurzes, wiederkehrendes Muster mit einem markanteren ersten Impuls. Die Suche
+							ist heuristisch: Ergebnis im Endlos-Loop prüfen und bei Bedarf manuell nachtrimmen. Für
+							schnelldrehende Motoren muss die Min. Dauer auf ca. 0.05s reduziert werden.</small></p>
+<div class="row"><label><span data-de="Min. Dauer (s)" data-en="Min. duration (s)">Min. Dauer (s)</span><input id="v8Min" max="1" min="0.05" step="0.01" style="width:80px" type="number" value="0.10"/></label><label><span data-de="Max. Dauer (s)" data-en="Max. duration (s)">Max. Dauer (s)</span><input id="v8Max" max="1" min="0.05" step="0.01" style="width:80px" type="number" value="0.30"/></label><button disabled="" id="v8Find" type="button"><span data-de="V8-Zyklus suchen" data-en="Find V8 cycle">V8-Zyklus suchen</span></button>
+</div>
+<p id="v8Result" role="status"><small><span data-de="Noch keine Analyse." data-en="Not analyzed yet.">Noch keine Analyse.</span></small></p>
+</section>
+<section id="hornFinder" style="display:none">
+<h3><span data-de="Horn-Loop" data-en="Horn loop">Horn-Loop</span></h3><label><input id="hornAuto" type="checkbox"/> Horn-Loop automatisch suchen (deaktivieren für importierte oder manuelle
+						Loop-Marken)</label><button disabled="" id="hornRestore" type="button"><span data-de="Horn-Loop gemäss .h wiederherstellen" data-en="Restore horn loop from .h">Horn-Loop
+							gemäss .h wiederherstellen</span></button>
+<p id="hornInfo" role="status"><small>Bei aktivierter Option wird ein stabiler Abschnitt zwischen
+							Anblasphase und Ausklang gesucht. Die Start- und Endphase bleiben erhalten.</small></p>
+</section>
+</section>
+<section class="workflow-card">
+<h2><span data-de="4. Klang bearbeiten" data-en="4. Edit sound">4. Klang bearbeiten</span></h2>
+<section id="equalizer">
+<h3><span data-de="Equalizer für Modell-Lautsprecher" data-en="Equalizer for model speakers">Equalizer für Modell-Lautsprecher</span></h3>
+<label><span data-de="Profil" data-en="Preset">Profil</span><select id="eqPreset">
+<option data-de="Neutral
+									/ Aus" data-en="Neutral
+									/ Aus" selected="" value="flat">Neutral
+									/ Aus</option>
+<option data-de="40 mm ausgewogen (Grundton)" data-en="40 mm balanced (fundamentals)" value="small40">40 mm ausgewogen (Grundton)</option>
+<option data-de="40 mm Motor (kräftiger Grundton)" data-en="40 mm engine (strong fundamentals)" value="motor">40 mm Motor (kräftiger Grundton)</option>
+<option data-de="40 mm Basswahrnehmung (vorsichtig)" data-en="40 mm perceived bass (gentle)" value="tiny">40 mm Basswahrnehmung (vorsichtig)</option>
+<option data-de="Benutzerdefiniert" data-en="Custom" value="custom">Benutzerdefiniert</option>
+</select></label>
+<p><small>Praxistaugliche Ausgangswerte: gezielte Grundtonanhebung statt extremer
+							Tiefbassverstärkung. Die tatsächliche Wiedergabe hängt von Lautsprecher und Gehäuse ab.
+							Filter wirken auf Wellenform, Wiedergabe und .h-Export.</small></p>
+<div class="grid" id="eqCustomControls"><label><span data-de="Hochpass" data-en="High-pass">Hochpass</span><output id="hpText">70 Hz</output><input id="hp" max="600" min="20" step="10" type="range" value="70"/></label><label><span data-de="Tiefpass" data-en="Low-pass">Tiefpass</span><output id="lpText">9000 Hz</output><input id="lp" max="10000" min="1500" step="100" type="range" value="9000"/></label><label>250 Hz <output id="lowText">2 dB</output><input id="low" max="12" min="-12" step="1" type="range" value="2"/></label><label>900 Hz
+							<output id="midText">0 dB</output><input id="mid" max="12" min="-12" step="1" type="range" value="0"/></label><label>3000 Hz <output id="highText">-1 dB</output><input id="high" max="12" min="-12" step="1" type="range" value="-1"/></label></div>
+<p><small>Die Profile sind heuristisch, nicht für einen bestimmten 40-mm-Treiber eingemessen. Ein
+							echtes Virtual-Bass-System benötigt zusätzliche Harmonikerzeugung und eine Abstimmung auf
+							den Lautsprecher. Bei starken Anhebungen kann Übersteuerung auftreten. Beim Export wird nach
+							der Filterung bei Bedarf die Gesamtlautstärke reduziert, um Übersteuerung zu
+							vermeiden.</small></p>
+</section>
+</section>
+<section class="workflow-card">
+<h2><span data-de="5. Exportieren" data-en="5. Export">5. Exportieren</span></h2><label><span data-de="Ziel-Samplerate (Hz) (Standard = 22050)" data-en="Target sample rate (Hz) (default = 22050)">Ziel-Samplerate (Hz) (Standard =
+						22050)</span><br/><input id="samplerate" max="96000" min="8000" type="number" value="22050"/></label><label><input checked="" id="resample" type="checkbox"/><span data-de="Auf Ziel-Samplerate umrechnen" data-en="Resample to target rate">Auf Ziel-Samplerate
+						umrechnen</span></label><label><input checked="" id="normalize" type="checkbox"/><span data-de="Normalisieren" data-en="Normalize">Normalisieren</span></label><label><input id="removeNoiseFloor" type="checkbox"/><span data-de="Werte nahe Null entfernen" data-en="Remove near-zero values">Werte nahe Null entfernen</span></label><button disabled="" id="export" type="button"><span data-de="Header-Datei (.h) herunterladen" data-en="Download header (.h)">Header-Datei (.h) herunterladen</span></button>
+<p><small><span data-de="Export: 8-Bit signed Mono. Die Pause zwischen Loops wird nicht exportiert." data-en="Export: signed 8-bit mono. Pauses between loops are not exported.">Export: 8-Bit signed Mono. Die Pause zwischen Loops wird nicht exportiert.</span></small></p>
+</section>
+</div>
+</main>
+<script>
+		const uiLanguage = ((typeof navigator !== 'undefined' && navigator.language) || 'en').toLowerCase().startsWith('de') ? 'de' : 'en';
+		if (document.documentElement) document.documentElement.lang = uiLanguage;
+		for (const el of (document.querySelectorAll ? document.querySelectorAll('[data-de][data-en]') : [])) el.textContent = el.dataset[uiLanguage];
+		for (const opt of document.querySelectorAll('option[data-de][data-en]')) opt.textContent = opt.dataset[uiLanguage];
+if (uiLanguage === 'en') {
+			const translate = { 'Datei wird eingelesen ...': 'Reading file ...', 'Datei geladen. Wiedergabe bereit.': 'File loaded. Ready to play.', 'Noch keine Datei geladen.': 'No file loaded yet.' };
+			const status = document.getElementById('status'); if (status && translate[status.textContent]) status.textContent = translate[status.textContent];
+		}
 
-<h4>1. Select the export file format (it is recommended to leave the settings as they are):</h4>
-<input id="normalize" type="checkbox" unchecked>normalize (Use this, if your wav file does not use the entire dynamic range and is too silent)
-<br>
-<input id="resample" type="checkbox" checked>resample
-<input id="samplerate" value="22050">Hz (22050 Hz is standard)
-<br><br>
+		const dynamicEN = {"Datei wird eingelesen ...": "Reading file ...", "Noch keine Analyse.": "Not analyzed yet.", "Header geladen. Soundtyp automatisch erkannt: ": "Header loaded. Sound type detected: ", "Datei geladen. Wiedergabe bereit.": "File loaded. Ready to play.", "Import fehlgeschlagen (": "Import failed (", "Soundtyp ": "Sound type ", " ist nicht in der Auswahlliste vorhanden.": " is not in the selection list.", "Wellenform-Vorschau konnte nicht gefiltert werden: ": "Waveform preview could not be filtered: ", "Kein sicherer Horn-Loop erkannt.": "No reliable horn loop found.", "Automatische Suche aus. Loop-Marken können aus einer .h-Datei übernommen werden.": "Automatic search off. Loop markers can be imported from a .h file.", " bis ": " to ", " Samples (relativ zum Trim). Türkis/Violett direkt in der Wellenform verschieben.": " samples (relative to trim). Drag cyan/purple markers directly in the waveform.", "Bitte einen gültigen Bereich zwischen 0,05 und 1,00 Sekunden eingeben.": "Enter a valid range between 0.05 and 1.00 seconds.", "Analysiere wiederkehrende Impulsmuster ...": "Analyzing repeating impulse patterns ...", "Aufnahme zu kurz für drei Wiederholungen im Suchbereich.": "Recording too short for three repetitions in the search range.", "Inzwischen wurde eine andere Datei geladen.": "Another file was loaded in the meantime.", "Kein ausreichend regelmässiges V8-Muster erkannt.": "No sufficiently regular V8 pattern found.", "Keine geeigneten Schnittpunkte gefunden.": "No suitable trim points found.", "Vorschlag: ": "Suggestion: ", " | Dauer ": " | duration ", " | Wiederholungsähnlichkeit ": " | repetition similarity ", " %. Bitte Loop anhören.": "%. Please listen to the loop.", "Keine sichere Auswahl: ": "No reliable selection: ", "Audio unterbrochen. Zum Fortsetzen auf Abspielen klicken.": "Audio interrupted. Click Play to resume.", "Audio nach Ruhezustand unterbrochen. Bitte Abspielen erneut drücken.": "Audio interrupted after sleep. Press Play again.", "Audioausgabe noch nicht bereit": "Audio output not ready yet", "Wiedergabe fehlgeschlagen: ": "Playback failed: ", "Suchbereich: ": "Search range: ", "Ungültiger V8-Suchbereich": "Invalid V8 search range", "Samplerate: 8000 bis 96000 Hz": "Sample rate: 8000 to 96000 Hz", "Samplerate zwischen 8000 und 96000 Hz eingeben": "Enter a sample rate between 8000 and 96000 Hz", "Trim-Bereich leer": "Trim range is empty", "Export läuft ...": "Exporting ...", "Ungültige Horn-Loop-Marken.": "Invalid horn loop markers.", "Exportiert: ": "Exported: ", " Samples, ": " samples, ", "Exportfehler: ": "Export error: ", "Keine gültigen Sample-Daten in der .h-Datei gefunden.": "No valid sample data found in the .h file.", "Die Sample-Variablennamen passen nicht zusammen.": "Sample variable names do not match.", "Ungültige Samplerate in der .h-Datei.": "Invalid sample rate in the .h file.", "Sampleanzahl stimmt nicht: erwartet ": "Sample count mismatch: expected ", ", gefunden ": ", found ", "Ungültiger Samplewert an Position ": "Invalid sample value at position ", "Samplewert ausserhalb 8 Bit an Position ": "8-bit sample value out of range at position ", " s | ": " s | ", " Kanal/Kanäle": " channel(s)"};
+function tr(t){if(uiLanguage!=="en")return String(t);let v=String(t);for(const [de,en] of Object.entries(dynamicEN))v=v.split(de).join(en);return v;}
 
-<h4>2. Select noise reduction options:</h4>
-<input id="removeNoiseFloor" type="checkbox" unchecked>remove noise floor (recommended for sounds with silent passages)
-<br><br>
-
-<h4>3. Select the export file type you want (for idle, rev, horn etc. sound):</h4>
-	<select name="fileTypeSelect" id="fileTypeSelect">
-		<option value="startS">start (Anlasser)</option>
-		<option selected value="s">idle (Leerlauf)</option>
-		<option value="revS">rev (hohe Drehzahl)</option>
-		<option value="knockS">knock (Klopfen)</option>
-		<option value="turboS">turbo (Turbo)</option>
-		<option value="wastegateS">wastegate (Blowoff)</option>
-		<option value="chargerS">charger (Lader)</option>
-		<option value="fanS">fan (Luefter)</option>
-		<option value="shiftingS">shifting (Schaltung)</option>
-		<option value="brakeS">brake (Bremse loesen)</option>
-		<option value="parkingBrakeS">parkingBrake (Parkbremse)</option>
-		<option value="jakeBrakeS">jakeBrake (Motorbremse)</option>
-		<option value="indicatorS">indicator (Blinker)</option>
-		<option value="hornS">horn (Hupe)</option>
-		<option value="sirenS">siren (Sirene)</option>
-		<option value="couplingS">coupling (Ankoppeln)</option>
-		<option value="uncouplingS">uncoupling (Abkoppeln)</option>
-		<option value="sound1S">sound1 (Sound 1)</option>
-		<option value="hydraulicPumpS">hydraulicPump (Hydraulikpumpe)</option>
-		<option value="hydraulicFlowS">hydraulicFlow (Hydraulikfluss)</option>
-		<option value="trackRattleS">trackRattle (Raupenklappern)</option>
-		<option value="bucketRattleS">bucketRattle (Schaufelklappern)</option>
-		<option value="tireSquealS">tireSqueal (Reifenquietschen)</option>
-        <option value="outOfFuelS">outOfFuel (kein Treibstoff)</option>
-	</select>
-<br><br>
-
-<h4>4. Open the unsigned 8bit PCM, 22050Hz wav file, which was previously made with Audacity:</h4>
-<input type="file" onchange="convert(event)"><br><br>
-
-<h4>5. Your .h file is generated and downloaded.</h4>
-	-> Save it in /vehicles/sounds<br>
-	-> Add link to your vehicle file
-
-</body></html>
+if(uiLanguage==='en' && typeof MutationObserver!=='undefined'){
+ const obs=new MutationObserver(records=>{obs.disconnect();for(const id of ['v8Result','hornInfo','info']){const el=document.getElementById(id);if(el&&el.textContent){const text=tr(el.textContent);if(text!==el.textContent)el.textContent=text;}}obs.observe(document.getElementById('postImport'),{subtree:true,childList:true,characterData:true});});
+ obs.observe(document.getElementById('postImport'),{subtree:true,childList:true,characterData:true});
+}
+(() => {
+			'use strict'; const $ = id => document.getElementById(id); const AC = window.AudioContext || window.webkitAudioContext; let audio = null, file = null, ctx = null, source = null, gainNode = null, eqNodes = [], filteredPreview = null, filteredPeak = 1, previewSeq = 0, previewTimer = null, peakValue = 1, dragging = null, hornDragging = null, token = 0, start = 0, end = 0, playId = 0, timer = null, raf = 0, anchorTime = 0, anchorSample = 0, anchorRate = 1, playing = false, needsRestart = false, hornRegion = null, importedHornRegion = null, hornLoopRelease = false, hornPlayback = false;
+			const eqProfiles = { flat: [20, 10000, 0, 0, 0], small40: [70, 9000, 2, 0, -1], motor: [70, 8500, 3, 1, -1], tiny: [90, 7500, 4, -2, -1] };
+			function eqValues() { return ['hp', 'lp', 'low', 'mid', 'high'].map(id => Number($(id).value)) }
+			function updateEqLabels() { for (const id of ['hp', 'lp', 'low', 'mid', 'high']) $(id + 'Text').textContent = $(id).value + (id === 'hp' || id === 'lp' ? ' Hz' : ' dB') }
+			function configureEq(nodes, values) { const [hp, lp, low, mid, high] = values; const [a, b, c, d, e] = nodes; a.type = 'highpass'; a.frequency.value = hp; a.Q.value = .707; b.type = 'peaking'; b.frequency.value = 250; b.Q.value = 1; b.gain.value = low; c.type = 'peaking'; c.frequency.value = 900; c.Q.value = 1; c.gain.value = mid; d.type = 'peaking'; d.frequency.value = 3000; d.Q.value = 1; d.gain.value = high; e.type = 'lowpass'; e.frequency.value = lp; e.Q.value = .707 }
+			function makeEqGraph(context, sourceNode, target, values) { if ($('eqPreset').value === 'flat') { sourceNode.connect(target); return [] } const nodes = Array.from({ length: 5 }, () => context.createBiquadFilter()); configureEq(nodes, values); sourceNode.connect(nodes[0]); for (let i = 0; i < 4; i++)nodes[i].connect(nodes[i + 1]); nodes[4].connect(target); return nodes }
+			function applyEq() { updateEqLabels(); if (source && playing) restartPlayback(); else if (eqNodes.length) configureEq(eqNodes, eqValues()); schedulePreview() }
+			function updateCustomVisibility() { const disabled = $('eqPreset').value !== 'custom'; const group = $('eqCustomControls'); group.classList.toggle('eq-disabled', disabled); for (const id of ['hp', 'lp', 'low', 'mid', 'high']) $(id).disabled = disabled }
+			$('eqPreset').addEventListener('change', () => { const preset = eqProfiles[$('eqPreset').value]; if (preset) { ['hp', 'lp', 'low', 'mid', 'high'].forEach((id, i) => $(id).value = preset[i]) } updateCustomVisibility(); applyEq() });
+			for (const id of ['hp', 'lp', 'low', 'mid', 'high']) { $(id).addEventListener('input', updateEqLabels); $(id).addEventListener('change', applyEq) } ['hp', 'lp', 'low', 'mid', 'high'].forEach((id, i) => $(id).value = eqProfiles.flat[i]); updateEqLabels(); updateCustomVisibility();
+			async function renderPreview(seq) { if (!audio) return; const original = audio; try { const offline = new OfflineAudioContext(1, original.length, original.sampleRate); const monoBuffer = offline.createBuffer(1, original.length, original.sampleRate); const dest = monoBuffer.getChannelData(0); for (let i = 0; i < original.length; i++)dest[i] = mono(i); const src = offline.createBufferSource(); src.buffer = monoBuffer; makeEqGraph(offline, src, offline.destination, eqValues()); src.start(); const result = await offline.startRendering(); if (seq !== previewSeq || audio !== original) return; filteredPreview = result.getChannelData(0); filteredPeak = 0; for (const v of filteredPreview) filteredPeak = Math.max(filteredPeak, Math.abs(v)); if (gainNode && ctx) gainNode.gain.setValueAtTime($('normalize').checked && filteredPeak > 0 ? 1 / filteredPeak : 1, ctx.currentTime); draw() } catch (e) { if (seq === previewSeq) { filteredPreview = null; filteredPeak = peakValue; draw(); message('Wellenform-Vorschau konnte nicht gefiltert werden: ' + e.message) } } }
+			function schedulePreview() { filteredPreview = null; const seq = ++previewSeq; if (previewTimer !== null) clearTimeout(previewTimer); previewTimer = setTimeout(() => { previewTimer = null; renderPreview(seq) }, 130) }
+			function message(t) { $('status').textContent = tr(t) } function rate() { return Math.pow(4, Number($('speed').value) / 200) } function pause() { return Math.max(0, Math.min(60000, Number($('pause').value) || 0)) } function mono(i) { let v = 0; for (let c = 0; c < audio.numberOfChannels; c++)v += audio.getChannelData(c)[i]; return v / audio.numberOfChannels }
+			function hornMode() { return $('fileTypeSelect').value === 'hornS' && !!hornRegion }
+			function updateV8Visibility() { const type = $('fileTypeSelect').value; $('v8Finder').hidden = !['s', 'revS', 'knockS'].includes(type) }
+			$('fileTypeSelect').addEventListener('change', updateV8Visibility); updateV8Visibility();
+			function updateHornUI() { $('hornFinder').style.display = $('fileTypeSelect').value === 'hornS' ? 'block' : 'none'; $('hornRestore').disabled = !importedHornRegion }
+			function detectHorn(data, sr) {
+				// Seek a short phase-coherent period in the sustained middle of a horn recording.
+				const n = data.length; if (n < sr * .07) return null;
+				const minLag = Math.max(24, Math.round(sr * .012)), maxLag = Math.min(Math.round(sr * .12), Math.floor(n * .38));
+				const hop = Math.max(1, Math.round(sr * .003)), window = Math.max(24, Math.round(sr * .010));
+				const low = Math.round(n * .12), high = Math.round(n * .86); let best = null;
+				const rms = (p) => { let q = 0; for (let j = 0; j < window; j += 4)q += data[p + j] * data[p + j]; return Math.sqrt(q / Math.ceil(window / 4)) };
+				let peak = 0; for (let p = low; p + window < high; p += hop * 5)peak = Math.max(peak, rms(p));
+				for (let lag = minLag; lag <= maxLag; lag += Math.max(1, Math.round(sr * .0005))) {
+					for (let a = low; a + lag + window < high; a += hop) {
+						const b = a + lag;
+						const ra = rms(a), rb = rms(b); if (Math.min(ra, rb) < peak * .35) continue;
+						let dot = 0, aa = 0, bb = 0, diff = 0;
+						for (let j = 0; j < window; j += 2) { const x = data[a + j], y = data[b + j]; dot += x * y; aa += x * x; bb += y * y; diff += (x - y) * (x - y) }
+						const corr = dot / Math.sqrt(aa * bb + 1e-12), err = diff / (aa + bb + 1e-12);
+						const level = Math.abs(Math.log((ra + 1e-9) / (rb + 1e-9)));
+						const jump = Math.abs(data[a] - data[b]), slope = Math.abs((data[a + 1] - data[a]) - (data[b + 1] - data[b]));
+						const score = corr - 1.0 * err - .12 * level - .8 * jump - .5 * slope - .03 * lag / sr;
+						if (!best || score > best.score) best = { a, b, score, corr, err };
+					}
+				}
+				if (!best || best.corr < .42) return null;
+				// Sample-accurate refinement around both markers. Favor matched phase and waveform slope.
+				let chosen = best, cost = Infinity; const radius = Math.round(sr * .003);
+				for (let da = -radius; da <= radius; da += 2) { const a = best.a + da; if (a < 2) continue; for (let db = -radius; db <= radius; db += 2) { const b = best.b + db; if (b <= a + 8 || b + window >= n) continue; let e = 0, pa = 0, pb = 0; for (let j = 0; j < window; j += 4) { const x = data[a + j], y = data[b + j]; e += (x - y) * (x - y); pa += x * x; pb += y * y } const mismatch = e / (pa + pb + 1e-9), edge = Math.abs(data[a] - data[b]), slope = Math.abs((data[a + 1] - data[a]) - (data[b + 1] - data[b])); const c = mismatch + edge * .4 + slope * .25; if (c < cost) { cost = c; chosen = { begin: a, end: b, corr: 1 - mismatch, score: -c } } } }
+				return chosen;
+			}
+			function rawHornRegion() { if (!audio || end - start < audio.sampleRate * .35) return null; const samples = new Float32Array(end - start); for (let i = 0; i < samples.length; i++)samples[i] = mono(start + i); return detectHorn(samples, audio.sampleRate) }
+			function updateHornRegion() {
+				if ($('fileTypeSelect').value !== 'hornS') { refreshHornMarkers(); return }
+				if ($('hornAuto').checked) { hornRegion = rawHornRegion(); }
+				refreshHornMarkers();
+			}
+			function refreshHornMarkers() {
+				const active = audio && $('fileTypeSelect').value === 'hornS' && hornRegion;
+				for (const [id, part] of [['hornBeginMark', 'begin'], ['hornEndMark', 'end']]) {
+					const el = $(id); if (!active) { el.style.display = 'none'; continue }
+					const { offset, size } = view(), pos = start + hornRegion[part], pct = (pos - offset) / size * 100;
+					el.style.left = pct + '%'; el.style.display = pct >= 0 && pct <= 100 ? 'block' : 'none';
+				}
+				$('hornInfo').textContent = active ? `Horn-Loop: ${hornRegion.begin} bis ${hornRegion.end} Samples (relativ zum Trim). Türkis/Violett direkt in der Wellenform verschieben.` : $('hornAuto').checked ? 'Kein sicherer Horn-Loop erkannt.' : 'Automatische Suche aus. Loop-Marken können aus einer .h-Datei übernommen werden.';
+			}
+			$('fileTypeSelect').addEventListener('change', () => { updateHornUI(); refreshHornMarkers(); if (playing) restartPlayback() });
+			$('hornRestore').addEventListener('click', () => { if (!importedHornRegion) return; $('hornAuto').checked = false; hornRegion = { ...importedHornRegion }; refreshHornMarkers(); if (playing) restartPlayback() }); $('hornAuto').addEventListener('change', () => { if ($('hornAuto').checked) updateHornRegion(); else refreshHornMarkers(); if (playing) restartPlayback() }); updateHornUI();
+			function position() { if (!source || !ctx) return anchorSample; const d = Math.max(0, ctx.currentTime - anchorTime) * anchorRate * audio.sampleRate; if (hornPlayback && hornRegion) { const a = hornRegion.begin, b = hornRegion.end, span = b - a; if (source.loop && span > 0) { const rel = d < a ? d : a + (d - a) % span; return Math.min(end, start + rel) } return Math.min(end, (hornLoopRelease ? anchorSample : start) + (hornLoopRelease ? d : d)) } const span = end - start; return source.loop && span > 0 ? start + (anchorSample - start + d) % span : Math.min(end, anchorSample + d) }
+			function view() { const z = Number($('zoom').value), size = audio.length / z, offset = Number($('pan').value) / 1000 * (audio.length - size); return { size, offset, z } }
+			function focusOnSample() {
+				if (!audio || end <= start) return;
+				const total = audio.length, span = end - start, desiredWidth = Math.min(total, span * 1.2);
+				const zoom = Math.max(1, Math.min(10000, total / desiredWidth));
+				$('zoom').value = zoom.toFixed(4);
+				const width = total / Number($('zoom').value);
+				const left = Math.max(0, Math.min(total - width, start - (width - span) / 2));
+				$('pan').value = total > width ? (left / (total - width) * 1000).toFixed(4) : '0';
+				draw(); refresh();
+			}
+			function refresh() { if (!audio) return; const { size, offset, z } = view(), a = (start - offset) / size * 100, b = (end - offset) / size * 100, clamp = x => Math.max(0, Math.min(100, x)); $('startText').textContent = (start / audio.sampleRate).toFixed(4) + ' s'; $('endText').textContent = (end / audio.sampleRate).toFixed(4) + ' s'; $('trimDuration').textContent = ((end - start) / audio.sampleRate).toFixed(4) + ' s'; $('effectiveDuration').textContent = ((end - start) / audio.sampleRate / rate()).toFixed(4) + ' s'; $('zoomText').textContent = (z < 10 ? z.toFixed(2) : z < 100 ? z.toFixed(1) : z.toFixed(0)) + '×'; $('shadeL').style.width = clamp(a) + '%'; $('shadeR').style.left = clamp(b) + '%'; $('shadeR').style.width = (100 - clamp(b)) + '%'; $('selected').style.left = clamp(a) + '%'; $('selected').style.width = Math.max(0, clamp(b) - clamp(a)) + '%'; for (const [id, x] of [['markStart', a], ['markEnd', b]]) { $(id).style.left = x + '%'; $(id).style.display = x >= 0 && x <= 100 ? 'block' : 'none' } if (source && !hornPlayback) { source.loopStart = start / audio.sampleRate; source.loopEnd = end / audio.sampleRate } refreshHornMarkers() }
+			function cursor() { if (!audio || !playing) return; const { offset, size } = view(), pct = (position() - offset) / size * 100; $('playhead').style.left = pct + '%'; $('playhead').style.display = source && pct >= 0 && pct <= 100 ? 'block' : 'none'; raf = requestAnimationFrame(cursor) }
+			function stop() { playId++; hornPlayback = false; hornLoopRelease = false; playing = false; needsRestart = false; if (timer !== null) { clearTimeout(timer); timer = null } cancelAnimationFrame(raf); $('playhead').style.display = 'none'; if (source) { source.onended = null; try { source.stop() } catch (e) { } source.disconnect(); source = null } if (gainNode) { gainNode.disconnect(); gainNode = null } for (const n of eqNodes) n.disconnect(); eqNodes = []; $('play').disabled = !audio; $('stop').disabled = true }
+			async function findV8() {
+				if (!audio) return; const analyzedAudio = audio; const min = Number($('v8Min').value), max = Number($('v8Max').value); if (!Number.isFinite(min) || !Number.isFinite(max) || min < .05 || max > 1 || max <= min) { $('v8Result').textContent = 'Bitte einen gültigen Bereich zwischen 0,05 und 1,00 Sekunden eingeben.'; return } const button = $('v8Find'); button.disabled = true; $('v8Result').textContent = 'Analysiere wiederkehrende Impulsmuster ...'; await new Promise(r => setTimeout(r, 20)); try {
+					// 2 ms RMS envelope: less sensitive to individual audio-carrier cycles.
+					const hop = Math.max(1, Math.round(audio.sampleRate * .002)), N = Math.ceil(audio.length / hop), env = new Float32Array(N), limit = Math.min(N, Math.round(15 * audio.sampleRate / hop));
+					for (let k = 0; k < N; k++) { let sum = 0, n = 0; for (let i = k * hop; i < Math.min(audio.length, (k + 1) * hop); i += 2) { const x = mono(i); sum += x * x; n++ } env[k] = Math.sqrt(sum / Math.max(1, n)) }
+					const lo = Math.max(3, Math.round(min * audio.sampleRate / hop)), hi = Math.min(Math.round(max * audio.sampleRate / hop), Math.floor((limit - 2) / 3)); if (hi <= lo) throw Error('Aufnahme zu kurz für drei Wiederholungen im Suchbereich.');
+					let best = null; const maxStart = Math.min(limit - 3 * lo, Math.round(8 * audio.sampleRate / hop));
+					// Evaluate full-period recurrence, penalize trivial short periods and weak envelopes.
+					for (let lag = lo; lag <= hi; lag++) {
+						const last = Math.min(maxStart, limit - 3 * lag); if (last < 0) continue; for (let st = 0; st <= last; st += 4) {
+							let diff = 0, power = 0, firstPeak = 0, others = 0; const stride = 2; for (let j = 0; j < lag; j += stride) { const a = env[st + j], b = env[st + lag + j], c = env[st + 2 * lag + j]; diff += (a - b) * (a - b) + (b - c) * (b - c); power += a * a + b * b + c * c; if (a > firstPeak) firstPeak = a; others += b + c } if (power < .0001) continue; const similarity = Math.max(0, 1 - diff / (power + .000001)); if (similarity < .20) continue;
+							// Seek a strong onset in the first quarter of the cycle, weaker subsequent quarters.
+							const quarter = Math.max(1, Math.floor(lag / 4)); let first = 0, rest = 0; for (let j = 0; j < lag; j += 2) { const v = env[st + j]; if (j < quarter) first = Math.max(first, v); else rest = Math.max(rest, v) } const contrast = Math.max(0, Math.min(1, (first - rest) / (first + .00001))); const score = similarity * .72 + contrast * .20 + (.30 - lag * hop / audio.sampleRate) * .08;
+							if (!best || score > best.score) best = { st, lag, score, similarity, contrast }
+						}
+					}
+					if (audio !== analyzedAudio) throw Error('Inzwischen wurde eine andere Datei geladen.'); if (!best || best.similarity < .28) throw Error('Kein ausreichend regelmässiges V8-Muster erkannt.');
+					// Refine envelope onset within first 25% of the cycle, then align to directional zero crossings.
+					let onset = best.st, highest = -1; for (let j = best.st; j < best.st + Math.max(1, Math.floor(best.lag / 4)); j++) { const v = env[j] - env[Math.max(0, j - 2)]; if (v > highest) { highest = v; onset = j } }
+					const rawStart = onset * hop, rawEnd = rawStart + best.lag * hop; const a = snap(rawStart, true), b = snap(rawEnd, false); if (b <= a) throw Error('Keine geeigneten Schnittpunkte gefunden.'); stop(); start = a; end = b; focusOnSample(); $('v8Result').textContent = `Vorschlag: ${(start / audio.sampleRate).toFixed(3)}–${(end / audio.sampleRate).toFixed(3)} s | Dauer ${((end - start) / audio.sampleRate).toFixed(3)} s | Wiederholungsähnlichkeit ${(best.similarity * 100).toFixed(0)} %. Bitte Loop anhören.`;
+				} catch (e) { $('v8Result').textContent = 'Keine sichere Auswahl: ' + e.message } finally { button.disabled = !audio }
+			}
+			$('v8Find').addEventListener('click', findV8);
+			function fadeFrames(length, sampleRate) { const clamp = id => { const n = Number($(id).value); return Number.isFinite(n) ? Math.max(0, Math.min(1000, n)) : 0 }; const cap = Math.floor(length / 2); return { inFrames: Math.min(cap, Math.round(clamp('fadeInMs') * sampleRate / 1000)), outFrames: Math.min(cap, Math.round(clamp('fadeOutMs') * sampleRate / 1000)) } }
+			function applyFades(data, sampleRate) { const n = data.length, { inFrames, outFrames } = fadeFrames(n, sampleRate); for (let i = 0; i < inFrames; i++)data[i] *= inFrames === 1 ? 0 : i / (inFrames - 1); for (let i = 0; i < outFrames; i++)data[n - 1 - i] *= outFrames === 1 ? 0 : i / (outFrames - 1); return data }
+			function playbackBuffer() { if (fadeFrames(end - start, audio.sampleRate).inFrames === 0 && fadeFrames(end - start, audio.sampleRate).outFrames === 0) return audio; const result = ctx.createBuffer(audio.numberOfChannels, audio.length, audio.sampleRate); const n = end - start; for (let c = 0; c < audio.numberOfChannels; c++) { const channel = result.getChannelData(c); channel.set(audio.getChannelData(c)); const trimmed = channel.subarray(start, end); applyFades(trimmed, audio.sampleRate) } return result }
+			for (const id of ['fadeInMs', 'fadeOutMs']) {
+				$(id).addEventListener('input', () => { if (audio) draw(); if (playing) restartPlayback() });
+				$(id).addEventListener('change', () => { const n = Number($(id).value); $(id).value = Number.isFinite(n) ? Math.max(0, Math.min(1000, n)) : 0; if (audio) draw() });
+			}
+			function snap(target, up) { const center = Math.max(0, Math.min(audio.length - 1, Math.round(target))), radius = Math.min(Math.round(audio.sampleRate * .03), audio.length - 1); let best = center, dist = Infinity; for (let i = Math.max(1, center - radius); i <= Math.min(audio.length - 1, center + radius); i++) { const a = mono(i - 1), b = mono(i); if ((up ? a <= 0 && b > 0 : a >= 0 && b < 0) && Math.abs(i - center) < dist) { best = i; dist = Math.abs(i - center) } } return best }
+			function trim(which, v) { if (!audio) return; const pos = snap(Number(v), which === 'start'); if (which === 'start') start = Math.min(pos, end - 1); else end = Math.max(pos, start + 1); refresh(); draw(); if (playing && !$('loop').checked) stop() }
+			function fadeGainAt(i) { if (i < start || i >= end) return 1; const { inFrames, outFrames } = fadeFrames(end - start, audio.sampleRate), pos = i - start, length = end - start; let gain = 1; if (inFrames > 0 && pos < inFrames) gain *= inFrames === 1 ? 0 : pos / (inFrames - 1); if (outFrames > 0 && pos >= length - outFrames) gain *= outFrames === 1 ? 0 : (length - 1 - pos) / (outFrames - 1); return gain }
+			function draw() { if (!audio) return; const canvas = $('wave'), dpr = window.devicePixelRatio || 1, w = Math.max(1, Math.round(canvas.getBoundingClientRect().width * dpr)), h = Math.round(190 * dpr), g = canvas.getContext('2d'); canvas.width = w; canvas.height = h; g.fillStyle = '#12291f'; g.fillRect(0, 0, w, h); g.strokeStyle = '#75e6a6'; g.beginPath(); const waveform = filteredPreview; const peak = waveform ? filteredPeak : peakValue; const amplify = $('normalize').checked && peak > 0 ? 1 / peak : 1; const { offset, size } = view(); for (let x = 0; x < w; x++) { let lo = 1, hi = -1; const a = Math.floor(offset + x * size / w), b = Math.min(audio.length, Math.max(a + 1, Math.ceil(offset + (x + 1) * size / w))), step = Math.max(1, Math.floor((b - a) / 80)); for (let i = a; i < b; i += step) { const v = Math.max(-1, Math.min(1, (waveform ? waveform[i] : mono(i)) * amplify * fadeGainAt(i))); lo = Math.min(lo, v); hi = Math.max(hi, v) } g.moveTo(x, (1 - hi) * h / 2); g.lineTo(x, (1 - lo) * h / 2) } g.stroke() }
+			function parseHeader(text) {
+				// Supports Audio2Header's signed 8-bit arrays and older unsigned 8-bit headers.
+				// Strip comments before interpreting the sample list. Accept CRLF, LF and legacy escaped newlines.
+				const normalized = text.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n');
+				const clean = normalized.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\r\n]*/g, '');
+				const rateMatch = clean.match(/\b(?:const\s+)?(?:unsigned\s+)?(?:int|uint32_t)\s+(\w+?)ampleRate\s*=\s*(\d+)\s*;/);
+				const countMatch = clean.match(/\b(?:const\s+)?(?:unsigned\s+)?(?:int|uint32_t)\s+(\w+?)ampleCount\s*=\s*(\d+)\s*;/);
+				const arrayMatch = clean.match(/\b(?:const\s+)?(?:(signed|unsigned)\s+)?char\s+(\w+?)amples\s*\[\s*(?:\d+)?\s*\]\s*=\s*\{([\s\S]*?)\}\s*;/);
+				if (!rateMatch || !arrayMatch) throw Error('Keine gültigen Sample-Daten in der .h-Datei gefunden.');
+				const name = rateMatch[1], sr = Number(rateMatch[2]), signed = arrayMatch[1] !== 'unsigned';
+				if (name !== arrayMatch[2] || (countMatch && countMatch[1] !== name)) throw Error('Die Sample-Variablennamen passen nicht zusammen.');
+				if (!Number.isInteger(sr) || sr < 8000 || sr > 192000) throw Error('Ungültige Samplerate in der .h-Datei.');
+				const values = arrayMatch[3].split(',').map(x => x.trim()).filter(Boolean);
+				const count = countMatch ? Number(countMatch[2]) : values.length;
+				if (!Number.isInteger(count) || count < 1 || count > 10000000 || values.length !== count) throw Error(`Sampleanzahl stimmt nicht: erwartet ${count}, gefunden ${values.length}.`);
+				const out = new Float32Array(count);
+				for (let i = 0; i < count; i++) { const vText = values[i]; if (!/^[+-]?\d+$/.test(vText)) throw Error('Ungültiger Samplewert an Position ' + i); const v = Number(vText); if (!Number.isInteger(v) || v < (signed ? -128 : 0) || v > (signed ? 127 : 255)) throw Error('Samplewert ausserhalb 8 Bit an Position ' + i); out[i] = signed ? v / 128 : (v - 128) / 128 }
+				const bm = clean.match(/\bhornLoopBegin\s*=\s*(\d+)\s*;/), em = clean.match(/\bhornLoopEnd\s*=\s*(\d+)\s*;/);
+				const loop = bm && em ? { begin: Number(bm[1]), end: Number(em[1]) } : null;
+				return { sr, out, name, loop };
+			}
+			async function load(f) { if (!f) return; const id = ++token; stop(); $('fadeInMs').value = '0'; $('fadeOutMs').value = '0'; $('hornAuto').checked = false; hornRegion = null; importedHornRegion = null; $('zoom').value = '1'; $('pan').value = '0'; dragging = null; audio = null; file = null; $('play').disabled = true; $('v8Find').disabled = true; $('v8Result').textContent = 'Noch keine Analyse.'; $('preview').style.display = 'none'; $('postImport').hidden = true; $('export').disabled = true; message('Datei wird eingelesen ...'); try { let buf, header = null; if (/\.h$/i.test(f.name)) { header = parseHeader(await f.text()); const ac = new AC(); try { buf = ac.createBuffer(1, header.out.length, header.sr); buf.copyToChannel(header.out, 0) } finally { await ac.close() } } else { const ac = new AC(); try { buf = await ac.decodeAudioData(await f.arrayBuffer()) } finally { await ac.close() } } if (id !== token) return; audio = buf; file = f; filteredPreview = null; filteredPeak = 1; start = 0; end = audio.length; $('zoom').value = '1'; $('pan').value = '0'; dragging = null; peakValue = 0; for (let i = 0; i < audio.length; i++)peakValue = Math.max(peakValue, Math.abs(mono(i))); if (header && header.name === 'hornS' && header.loop && header.loop.end > header.loop.begin && header.loop.begin >= 0 && header.loop.end <= audio.length && !(header.loop.begin === 0 && header.loop.end === audio.length)) { hornRegion = { ...header.loop, corr: 1 }; importedHornRegion = { ...hornRegion }; $('hornAuto').checked = false; } if (header) { $('speed').value = 0; updateSpeed(); $('samplerate').value = header.sr; const opt = [...$('fileTypeSelect').options].find(x => x.value === header.name); if (opt) { $('fileTypeSelect').value = opt.value; $('fileTypeSelect').dispatchEvent(new Event('change', { bubbles: true })) } else message('Soundtyp ' + header.name + ' ist nicht in der Auswahlliste vorhanden.') } $('preview').style.display = 'block'; $('postImport').hidden = false; $('info').textContent = `${f.name} | ${audio.duration.toFixed(3)} s | ${audio.sampleRate} Hz | ${audio.numberOfChannels} Kanal/Kanäle`; draw(); schedulePreview(); refresh(); updateHornUI(); updateV8Visibility(); refreshHornMarkers(); $('play').disabled = false; $('v8Find').disabled = false; $('export').disabled = false; message(header ? 'Header geladen. Soundtyp automatisch erkannt: ' + ($('fileTypeSelect').selectedOptions[0]?.textContent || header.name) : (uiLanguage === 'en' ? 'File loaded. Ready to play.' : 'Datei geladen. Wiedergabe bereit.')) } catch (e) { if (id === token) message('Import fehlgeschlagen (' + f.name + '): ' + e.message) } }
+			function cycle(id) {
+				if (id !== playId || !audio || !ctx || ctx.state !== 'running') return;
+				const isHorn = hornMode() && !!hornRegion; hornPlayback = isHorn; hornLoopRelease = false;
+				const node = ctx.createBufferSource(); source = node; node.playbackRate.value = rate();
+				const continuous = isHorn ? $('loop').checked : ($('loop').checked && pause() === 0);
+				node.loop = continuous;
+				if (isHorn) {
+					const original = playbackBuffer(), count = end - start, buffer = ctx.createBuffer(original.numberOfChannels, count, original.sampleRate);
+					for (let c = 0; c < original.numberOfChannels; c++)buffer.copyToChannel(original.getChannelData(c).subarray(start, end), c);
+					node.buffer = buffer; node.loopStart = hornRegion.begin / audio.sampleRate; node.loopEnd = hornRegion.end / audio.sampleRate;
+				} else { node.buffer = playbackBuffer(); node.loopStart = start / audio.sampleRate; node.loopEnd = end / audio.sampleRate }
+				gainNode = ctx.createGain(); gainNode.gain.value = $('normalize').checked && (filteredPeak || peakValue) > 0 ? 1 / (filteredPeak || peakValue) : 1;
+				eqNodes = makeEqGraph(ctx, node, gainNode, eqValues()); gainNode.connect(ctx.destination);
+				anchorSample = start; anchorTime = ctx.currentTime; anchorRate = rate();
+				node.onended = () => { if (id !== playId) return; source = null; node.disconnect(); if (gainNode) { gainNode.disconnect(); gainNode = null } for (const n of eqNodes) n.disconnect(); eqNodes = []; $('playhead').style.display = 'none'; if (!isHorn && $('loop').checked) { timer = setTimeout(() => { timer = null; cycle(id) }, pause()) } else stop() };
+				if (isHorn) node.start(0, 0); else if (continuous) node.start(0, start / audio.sampleRate); else node.start(0, start / audio.sampleRate, (end - start) / audio.sampleRate);
+				playing = true; $('play').disabled = true; $('stop').disabled = false; cancelAnimationFrame(raf); raf = requestAnimationFrame(cursor)
+			}
+			async function ensureContext() { if (!ctx || ctx.state === 'closed') { ctx = new AC(); ctx.addEventListener('statechange', () => { if (ctx.state === 'suspended' || ctx.state === 'interrupted') { if (playing) needsRestart = true } else if (ctx.state === 'running' && needsRestart && playing) { needsRestart = false; restartPlayback() } }) } if (ctx.state !== 'running') await ctx.resume(); return ctx.state === 'running' }
+			function restartPlayback() { if (!audio || !playing) return; const old = source; source = null; if (old) { old.onended = null; try { old.stop() } catch (e) { } old.disconnect() } if (gainNode) { gainNode.disconnect(); gainNode = null } for (const n of eqNodes) n.disconnect(); eqNodes = []; if (timer !== null) { clearTimeout(timer); timer = null } playId++; if (ctx && ctx.state === 'running') cycle(playId); else needsRestart = true }
+			async function recover() { if (!ctx || !audio) return; if (ctx.state === 'running') { if (playing) { needsRestart = false; restartPlayback() } return } try { if (ctx.state === 'closed') { ctx = null; await ensureContext() } else await ctx.resume(); if (ctx && ctx.state === 'running' && playing) { needsRestart = false; restartPlayback() } else if (ctx && ctx.state !== 'running') message('Audio unterbrochen. Zum Fortsetzen auf Abspielen klicken.') } catch (e) { message('Audio nach Ruhezustand unterbrochen. Bitte Abspielen erneut drücken.') } }
+			$('play').addEventListener('click', async () => { if (!audio) return; stop(); try { if (!await ensureContext()) throw Error('Audioausgabe noch nicht bereit'); cycle(++playId) } catch (e) { message('Wiedergabe fehlgeschlagen: ' + e.message) } }); $('stop').addEventListener('click', stop); document.addEventListener('visibilitychange', () => { if (!document.hidden) recover() }); window.addEventListener('focus', recover); window.addEventListener('pageshow', recover);
+			function updateSpeed() { const r = rate(); $('speedText').textContent = r.toLocaleString('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '×'; if (source && ctx) { anchorSample = position(); anchorTime = ctx.currentTime; anchorRate = r; source.playbackRate.setValueAtTime(r, ctx.currentTime) } if (audio) refresh() }
+			$('normalize').addEventListener('change', () => { if (audio) draw(); if (gainNode) gainNode.gain.setValueAtTime($('normalize').checked && (filteredPeak || peakValue) > 0 ? 1 / (filteredPeak || peakValue) : 1, ctx.currentTime) }); $('speed').addEventListener('input', updateSpeed); $('speedReset').addEventListener('click', () => { $('speed').value = 0; updateSpeed() }); function snapHorn(sample) { const center = Math.max(1, Math.min(audio.length - 2, Math.round(sample))), radius = Math.max(1, Math.round(audio.sampleRate * .012)); let best = center, dist = Infinity; for (let i = Math.max(1, center - radius); i <= Math.min(audio.length - 2, center + radius); i++) { const a = mono(i - 1), b = mono(i); if ((a <= 0 && b > 0 || a >= 0 && b < 0) && Math.abs(i - center) < dist) { best = i; dist = Math.abs(i - center) } } return best }
+			function moveHornMarker(sample) { if (!hornRegion) return; const relative = snapHorn(sample) - start; if (hornDragging === 'begin') hornRegion.begin = Math.max(1, Math.min(hornRegion.end - 1, relative)); else hornRegion.end = Math.max(hornRegion.begin + 1, Math.min(end - start, relative)); refreshHornMarkers() }
+			const wave = $('wave'); function pointerSample(e) { const r = wave.getBoundingClientRect(), f = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), v = view(); return Math.max(0, Math.min(audio.length - 1, Math.round(v.offset + f * v.size))) }
+			wave.addEventListener('pointerdown', e => { if (!audio) return; const sample = pointerSample(e), v = view(), tolerance = Math.max(1, v.size * 22 / Math.max(1, wave.getBoundingClientRect().width)); const da = Math.abs(sample - start), db = Math.abs(sample - end); if ($('fileTypeSelect').value === 'hornS' && hornRegion) { const hb = Math.abs(sample - (start + hornRegion.begin)), he = Math.abs(sample - (start + hornRegion.end)); if (Math.min(hb, he) < Math.min(da, db, Math.max(tolerance, view().size * .035))) { hornDragging = hb <= he ? 'begin' : 'end'; $('hornAuto').checked = false; wave.setPointerCapture(e.pointerId); moveHornMarker(sample); return } } dragging = da <= db ? 'start' : 'end'; if (Math.min(da, db) > tolerance) { dragging = da <= db ? 'start' : 'end' } wave.setPointerCapture(e.pointerId); trim(dragging, sample) });
+			wave.addEventListener('pointermove', e => { if (hornDragging) moveHornMarker(pointerSample(e)); else if (dragging) trim(dragging, pointerSample(e)) });
+			function finishDrag(e) { if (hornDragging) { hornDragging = null; if (playing) restartPlayback() } if (dragging && hornRegion && !$('hornAuto').checked) { hornRegion.begin = Math.max(0, Math.min(hornRegion.begin, end - start - 1)); hornRegion.end = Math.max(hornRegion.begin + 1, Math.min(hornRegion.end, end - start)); refreshHornMarkers() } if (dragging && $('hornAuto').checked) updateHornRegion(); if (dragging && playing && ($('fadeInMs').value > 0 || $('fadeOutMs').value > 0)) restartPlayback(); dragging = null; if (wave.hasPointerCapture(e.pointerId)) wave.releasePointerCapture(e.pointerId) } wave.addEventListener('pointerup', finishDrag); wave.addEventListener('pointercancel', finishDrag);
+			$('zoom').addEventListener('input', () => { draw(); refresh() }); $('pan').addEventListener('input', () => { draw(); refresh() }); $('reset').addEventListener('click', () => { if (!audio) return; stop(); start = 0; end = audio.length; $('fadeInMs').value = '0'; $('fadeOutMs').value = '0'; refresh(); draw(); updateHornRegion() }); $('loop').addEventListener('change', () => { if (hornPlayback && source) { if (!$('loop').checked) { const p = position(); anchorSample = p; anchorTime = ctx.currentTime; } source.loop = $('loop').checked; hornLoopRelease = !$('loop').checked; } else if (playing) restartPlayback() }); $('pause').addEventListener('input', () => { const raw = $('pause').value; if (raw === '' || !Number.isFinite(Number(raw)) || Number(raw) < 0 || Number(raw) > 60000) return; if (playing) restartPlayback() }); $('pause').addEventListener('change', () => { $('pause').value = pause() }); window.addEventListener('resize', draw);
+			$('file').addEventListener('change', e => { load(e.target.files[0]); e.target.value = '' }); $('pick').addEventListener('click', e => { e.stopPropagation(); $('file').click() }); $('drop').addEventListener('click', () => $('file').click()); $('drop').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click() } }); for (const type of ['dragenter', 'dragover']) $('drop').addEventListener(type, e => { e.preventDefault(); $('drop').classList.add('over') }); for (const type of ['dragleave', 'drop']) $('drop').addEventListener(type, e => { e.preventDefault(); $('drop').classList.remove('over') }); $('drop').addEventListener('drop', e => load(e.dataTransfer.files[0])); window.addEventListener('dragover', e => e.preventDefault()); window.addEventListener('drop', e => { e.preventDefault(); if (!$('drop').contains(e.target)) load(e.dataTransfer.files[0]) });
+			for (const id of ['v8Min', 'v8Max']) $(id).addEventListener('input', () => { const a = Number($('v8Min').value), b = Number($('v8Max').value); const valid = $('v8Min').value !== '' && $('v8Max').value !== '' && Number.isFinite(a) && Number.isFinite(b) && a >= .05 && b <= 1 && b > a; $('v8Result').textContent = valid ? 'Suchbereich: ' + a.toFixed(2) + ' bis ' + b.toFixed(2) + ' s' : 'Ungültiger V8-Suchbereich'; });
+			$('samplerate').addEventListener('input', () => { const raw = $('samplerate').value, n = Number(raw); $('samplerate').setCustomValidity(raw !== '' && Number.isInteger(n) && n >= 8000 && n <= 96000 ? '' : 'Samplerate: 8000 bis 96000 Hz'); });
+			$('export').addEventListener('click', async () => { if (!audio || !file) return; const requested = Number($('samplerate').value); if (!Number.isInteger(requested) || requested < 8000 || requested > 96000) { message('Samplerate zwischen 8000 und 96000 Hz eingeben'); return } if (end <= start) { message('Trim-Bereich leer'); return } $('export').disabled = true; message('Export läuft ...'); try { const count = end - start, sr = $('resample').checked ? requested : audio.sampleRate, speed = rate(); let samples; { const length = Math.max(1, Math.round(count * sr / audio.sampleRate / speed)), offline = new OfflineAudioContext(1, length, sr), buf = offline.createBuffer(1, count, audio.sampleRate), ch = buf.getChannelData(0); for (let i = 0; i < count; i++)ch[i] = mono(start + i); const node = offline.createBufferSource(); node.buffer = buf; node.playbackRate.value = speed; makeEqGraph(offline, node, offline.destination, eqValues()); node.start(); samples = (await offline.startRendering()).getChannelData(0) } applyFades(samples, sr); let peak = 0; if ($('normalize').checked) for (const x of samples) peak = Math.max(peak, Math.abs(x)); if (!$('normalize').checked) { for (const x of samples) peak = Math.max(peak, Math.abs(x)) } const gain = $('normalize').checked && peak > 0 ? 1 / peak : peak > 1 ? 1 / peak : 1, name = $('fileTypeSelect').value, lines = [`const unsigned int ${name}ampleRate = ${sr};`, `const unsigned int ${name}ampleCount = ${samples.length};`]; if (name === 'hornS' || name === 'sirenS') { const n = name === 'hornS' ? 'horn' : 'siren'; if (name === 'hornS' && hornRegion) { const detected = $('hornAuto').checked ? detectHorn(samples, sr) : { begin: Math.round(hornRegion.begin * sr / audio.sampleRate / speed), end: Math.round(hornRegion.end * sr / audio.sampleRate / speed) }; if (!detected || detected.begin < 0 || detected.end > samples.length || detected.end <= detected.begin) throw Error('Ungültige Horn-Loop-Marken.'); lines.push('#define HORN_LOOP', `const unsigned int hornLoopBegin = ${detected.begin};`, `const unsigned int hornLoopEnd = ${detected.end};`) } else lines.push(`#define ${n.toUpperCase()}_LOOP`, `const unsigned int ${n}LoopBegin = 0; // Adjust start of loop manually`, `const unsigned int ${n}LoopEnd = ${samples.length}; // Adjust end of loop manually`) } lines.push(`const signed char ${name}amples[] = {`); for (let i = 0; i < samples.length; i += 16) { let line = ''; for (let j = i; j < Math.min(i + 16, samples.length); j++) { let v = Math.round(Math.max(-1, Math.min(1, samples[j] * gain)) * 127); if ($('removeNoiseFloor').checked && Math.abs(v) < 2) v = 0; line += v + ', ' } lines.push(line + ' //' + i) } lines.push('};'); const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/plain' }), url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = file.name.replace(/\.[^.]+$/, '') + '.h'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000); message(`Exportiert: ${a.download} (${samples.length} Samples, ${sr} Hz, ${speed.toFixed(2)}×)`) } catch (e) { message('Exportfehler: ' + e.message) } finally { $('export').disabled = false } });
+		})();</script>
+</body>
+</html>
